@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.springframework.stereotype.Service;
 import org.springframework.ai.document.Document;
@@ -15,13 +16,14 @@ import org.springframework.scheduling.annotation.Async;
 
 import devPilot.backend.entity.IndexStatus;
 import devPilot.backend.entity.Repository;
-import devPilot.backend.exceptions.BadRequestException;
 import devPilot.backend.exceptions.NotFoundException;
 import devPilot.backend.repository.RepositoryRepository;
 import devPilot.backend.services.UserService;
 import devPilot.backend.services.ai.RagSettings;
 import devPilot.backend.services.github.GitHubRateLimiter;
 import devPilot.backend.services.github.GithubApiClient;
+import io.qdrant.client.QdrantClient;
+import io.qdrant.client.grpc.Collections.PayloadSchemaType;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -44,6 +46,11 @@ public class IndexingService {
     @Value("${app.indexing.max-file-bytes:102400}")
     private long maxFileBytes;
 
+    @Value("${spring.ai.vectorstore.qdrant.collection-name:devpilot_code}")
+    private String collectionName;
+
+    private final AtomicBoolean repoIdIndexReady = new AtomicBoolean(false);
+
     public Repository startIndexing(UUID repoId, UUID userId) {
         Repository repo = repositoryRepository.findByIdAndUserId(repoId, userId)
                 .orElseThrow(() -> new NotFoundException("Repository not found"));
@@ -55,6 +62,24 @@ public class IndexingService {
         repo.setErrorMessage(null);
         repo.setUpdatedAt(Instant.now());
         return repositoryRepository.save(repo);
+    }
+
+    public void resetAllIndexing(UUID userId) {
+        List<Repository> repos = repositoryRepository.findByUserIdOrderByFullNameAsc(userId);
+        Instant now = Instant.now();
+        for (Repository repo : repos) {
+            if (repo.getIndexStatus() != IndexStatus.PENDING || repo.getChunkCount() > 0) {
+                deleteExistingVectors(repo.getId().toString());
+            }
+            repo.setIndexStatus(IndexStatus.PENDING);
+            repo.setFilesProcessed(0);
+            repo.setFilesTotal(0);
+            repo.setChunkCount(0);
+            repo.setIndexedAt(null);
+            repo.setErrorMessage(null);
+            repo.setUpdatedAt(now);
+        }
+        repositoryRepository.saveAll(repos);
     }
 
     @Async("indexingExecutor")
@@ -115,6 +140,7 @@ public class IndexingService {
             }
         }
 
+        ensureRepoIdPayloadIndex();
         markReady(repoId, filePaths.size(), processed, totalChunks, repo.getFullName());
     }
 
@@ -137,14 +163,40 @@ public class IndexingService {
                 .toList();
     }
 
-     private void deleteExistingVectors(String repoId) {
+    private void deleteExistingVectors(String repoId) {
+        ensureRepoIdPayloadIndex();
         try {
             var filter = new FilterExpressionBuilder().eq(RagSettings.METADATA_REPO_ID, repoId).build();
             vectorStore.delete(filter);
         } catch (Exception ex) {
             log.warn("Could not delete existing vectors for repo {}: {}", repoId, ex.getMessage());
         }
-    };
+    }
+
+    private void ensureRepoIdPayloadIndex() {
+        if (repoIdIndexReady.get()) {
+            return;
+        }
+        try {
+            vectorStore.<QdrantClient>getNativeClient().ifPresent(client -> {
+                try {
+                    client.createPayloadIndexAsync(
+                            collectionName,
+                            RagSettings.METADATA_REPO_ID,
+                            PayloadSchemaType.Keyword,
+                            null,
+                            true,
+                            null,
+                            null).get();
+                    repoIdIndexReady.set(true);
+                } catch (Exception ex) {
+                    log.debug("Could not ensure Qdrant payload index for {}: {}", RagSettings.METADATA_REPO_ID, ex.getMessage());
+                }
+            });
+        } catch (Exception ex) {
+            log.debug("Qdrant native client unavailable for payload index setup: {}", ex.getMessage());
+        }
+    }
 
       @Transactional
     protected void updateProgress(

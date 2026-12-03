@@ -60,4 +60,10 @@ public class RepoController {
         return repoService.status(id, userId);
     }
 
+    @PostMapping("/reset-all-indexing")
+    public ResponseEntity<Void> resetAllIndexing() {
+        UUID userId = currentUser.require().getId();
+        indexingService.resetAllIndexing(userId);
+        return ResponseEntity.ok().build();
+    }
 }

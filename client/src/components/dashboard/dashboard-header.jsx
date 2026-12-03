@@ -1,6 +1,18 @@
 
-import { RefreshCw, Search } from "lucide-react"
+import { useState } from "react"
+import { RefreshCw, Search, Trash2 } from "lucide-react"
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 import { ModeToggle } from "@/components/ui/mode-toggle"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -50,7 +62,12 @@ export function DashboardHeader({
   readyCount,
   onSync,
   isSyncing = false,
+  hasIndexedRepos = false,
+  onResetAll,
+  isResetting = false,
 }) {
+  const [confirmOpen, setConfirmOpen] = useState(false)
+
   return (
     <div className="sticky top-0 z-20 border-b bg-background/85 backdrop-blur-xl">
       <div className="flex flex-col gap-4 px-4 py-4 md:px-6">
@@ -96,6 +113,52 @@ export function DashboardHeader({
                 />
                 Sync
               </Button>
+
+              {onResetAll && (
+                <AlertDialog
+                  open={confirmOpen}
+                  onOpenChange={setConfirmOpen}
+                >
+                  <AlertDialogTrigger
+                    render={
+                      <Button
+                        variant="outline"
+                        className="border-dashed text-destructive shadow-sm hover:bg-destructive/10 hover:text-destructive"
+                        disabled={!hasIndexedRepos || isResetting}
+                      />
+                    }
+                  >
+                    <Trash2 data-icon="inline-start" />
+                    {isResetting ? "Removing…" : "Reset all"}
+                  </AlertDialogTrigger>
+
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>
+                        Remove all indexing?
+                      </AlertDialogTitle>
+                      <AlertDialogDescription>
+                        This will delete all indexed code vectors and reset
+                        every repository back to Not indexed.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction
+                        variant="destructive"
+                        disabled={isResetting}
+                        onClick={() => {
+                          setConfirmOpen(false)
+                          onResetAll()
+                        }}
+                      >
+                        Remove all
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              )}
 
               <ModeToggle />
             </div>

@@ -18,11 +18,13 @@ import { Skeleton } from "@/components/ui/skeleton"
 import {
   useRefreshRepos,
   useRepos,
+  useResetAllIndexing,
 } from "@/hooks/use-repos"
 
 export function RepoDashboard() {
   const reposQuery = useRepos()
   const refresh = useRefreshRepos()
+  const resetAll = useResetAllIndexing()
 
   const [search, setSearch] = useState("")
   const [status, setStatus] = useState("ALL")
@@ -60,6 +62,12 @@ export function RepoDashboard() {
       (repo) => repo.indexStatus === "READY"
     ).length ?? 0
 
+  const hasIndexedRepos =
+    reposQuery.data?.some(
+      (repo) =>
+        repo.indexStatus !== "PENDING" || repo.chunkCount > 0
+    ) ?? false
+
   return (
     <div className="flex min-h-full flex-col">
       <DashboardHeader
@@ -73,6 +81,9 @@ export function RepoDashboard() {
         readyCount={readyCount}
         onSync={() => refresh.mutate()}
         isSyncing={refresh.isPending || reposQuery.isFetching}
+        hasIndexedRepos={hasIndexedRepos}
+        onResetAll={() => resetAll.mutate()}
+        isResetting={resetAll.isPending}
       />
 
       <div className="flex flex-1 flex-col gap-4 p-4 md:p-6">

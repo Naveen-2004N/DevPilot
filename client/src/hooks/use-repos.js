@@ -154,6 +154,34 @@ export function useRefreshRepos() {
   });
 }
 
+export function useResetAllIndexing() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => api.resetAllIndexing(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.repos.all,
+      });
+      void queryClient.refetchQueries({
+        queryKey: queryKeys.repos.list(),
+      });
+      toast.add({
+        title: "All Indexing Cleared",
+        description: "All repository indexes and vectors have been reset.",
+        type: "success",
+      });
+    },
+    onError: (error) => {
+      toast.add({
+        title: "Could not reset indexing",
+        description: error.message,
+        type: "error",
+      });
+    },
+  });
+}
+
 export function getRepoProgress(repo) {
   if (!repo.filesTotal) return 0;
 

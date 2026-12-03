@@ -71,6 +71,11 @@ export const api = {
   indexStatus: (id) =>
     apiFetch(`/api/repos/${id}/status`),
 
+  resetAllIndexing: () =>
+    apiFetch("/api/repos/reset-all-indexing", {
+      method: "POST",
+    }),
+
   // Chat sessions
   createSession: (repositoryId, title) =>
     apiFetch("/api/chat/sessions", {
