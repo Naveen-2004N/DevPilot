@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.springframework.stereotype.Service;
@@ -20,10 +21,13 @@ import devPilot.backend.exceptions.NotFoundException;
 import devPilot.backend.repository.RepositoryRepository;
 import devPilot.backend.services.UserService;
 import devPilot.backend.services.ai.RagSettings;
+import devPilot.backend.services.ai.ResilientEmbeddingModel;
 import devPilot.backend.services.github.GitHubRateLimiter;
 import devPilot.backend.services.github.GithubApiClient;
 import io.qdrant.client.QdrantClient;
+import io.qdrant.client.grpc.Collections.Distance;
 import io.qdrant.client.grpc.Collections.PayloadSchemaType;
+import io.qdrant.client.grpc.Collections.VectorParams;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -93,11 +97,12 @@ public class IndexingService {
     }
 
 
-      private void doIndex(UUID repoId, UUID userId) {
+    private void doIndex(UUID repoId, UUID userId) {
         Repository repo = repositoryRepository.findById(repoId)
                 .orElseThrow(() -> new NotFoundException("Repository not found"));
         String token = userService.decryptAccessToken(userService.requiredById(userId));
 
+        ensureCollectionReady();
         deleteExistingVectors(repoId.toString());
 
         Map<String, Object> tree = gitHubApiClient.getRepoTree(
@@ -173,6 +178,27 @@ public class IndexingService {
         }
     }
 
+    private void ensureCollectionReady() {
+        try {
+            vectorStore.<QdrantClient>getNativeClient().ifPresent(client -> {
+                try {
+                    List<String> collections = client.listCollectionsAsync().get(15, TimeUnit.SECONDS);
+                    if (!collections.contains(collectionName)) {
+                        VectorParams params = VectorParams.newBuilder()
+                                .setDistance(Distance.Cosine)
+                                .setSize(ResilientEmbeddingModel.DIMENSIONS)
+                                .build();
+                        client.createCollectionAsync(collectionName, params).get(15, TimeUnit.SECONDS);
+                    }
+                } catch (Exception ex) {
+                    log.warn("Could not verify or create Qdrant collection {}: {}", collectionName, ex.getMessage());
+                }
+            });
+        } catch (Exception ex) {
+            log.debug("Qdrant native client unavailable for collection check: {}", ex.getMessage());
+        }
+    }
+
     private void ensureRepoIdPayloadIndex() {
         if (repoIdIndexReady.get()) {
             return;
@@ -187,7 +213,7 @@ public class IndexingService {
                             null,
                             true,
                             null,
-                            null).get();
+                            null).get(15, TimeUnit.SECONDS);
                     repoIdIndexReady.set(true);
                 } catch (Exception ex) {
                     log.debug("Could not ensure Qdrant payload index for {}: {}", RagSettings.METADATA_REPO_ID, ex.getMessage());
