@@ -4,9 +4,9 @@
   <img src="https://img.shields.io/badge/Java-17%20%2F%2021-orange?style=for-the-badge&logo=openjdk" alt="Java 17 / 21" />
   <img src="https://img.shields.io/badge/Spring%20Boot-4.1.3-brightgreen?style=for-the-badge&logo=springboot" alt="Spring Boot 4.1.3" />
   <img src="https://img.shields.io/badge/Spring%20AI-2.0.1-6DB33F?style=for-the-badge&logo=spring" alt="Spring AI 2.0.1" />
-  <img src="https://img.shields.io/badge/React-19-blue?style=for-the-badge&logo=react" alt="React 19" />
+  <img src="https://img.shields.io/badge/React-19.3-blue?style=for-the-badge&logo=react" alt="React 19.3" />
   <img src="https://img.shields.io/badge/Vite-8.3-purple?style=for-the-badge&logo=vite" alt="Vite 8.3" />
-  <img src="https://img.shields.io/badge/MySQL-8.4-4479A1?style=for-the-badge&logo=mysql&logoColor=white" alt="MySQL 8.4" />
+  <img src="https://img.shields.io/badge/MySQL%20%2F%20TiDB-8.4-4479A1?style=for-the-badge&logo=mysql&logoColor=white" alt="MySQL 8.4 / TiDB" />
   <img src="https://img.shields.io/badge/Qdrant-Vector%20DB-red?style=for-the-badge&logo=qdrant" alt="Qdrant" />
   <img src="https://img.shields.io/badge/Groq-LPU%20Inference-F55036?style=for-the-badge" alt="Groq" />
 </p>
@@ -18,26 +18,27 @@
 - **Frontend (Vercel):** [https://dev-pilot-sooty.vercel.app](https://dev-pilot-sooty.vercel.app)
 - **Backend API (Render):** [https://devpilot-backend-dihb.onrender.com](https://devpilot-backend-dihb.onrender.com)
 
-> **Note:** On free-tier hosting, the backend service on Render may take ~30–50 seconds to wake up on the very first request after a period of inactivity.
+> **Note:** On free-tier hosting, the Render backend container may take ~30–50 seconds to wake up on the first request after inactivity.
 
 ---
 
 ## Overview
 
-**DevPilot** is an AI-powered developer assistant that lets engineers connect their GitHub account, index any repository, and hold grounded technical conversations with their codebase. Built with a **Retrieval-Augmented Generation (RAG)** architecture on **Spring Boot + Spring AI**, **React + Vite**, **MySQL**, and **Qdrant**, DevPilot chunks source code into vector embeddings, searches semantically relevant files per question, and streams responses in real time with file-level citations.
+**DevPilot** is an AI-powered developer assistant that lets engineers connect their GitHub account, index any repository, and ask technical questions grounded directly in their source code. Built with a **Retrieval-Augmented Generation (RAG)** pipeline on **Spring Boot + Spring AI**, **React + Vite**, **MySQL / TiDB Cloud**, and **Qdrant**, DevPilot chunks repository files into vector embeddings, retrieves the most relevant snippets per query, and streams answers in real time with file-level citations.
 
 ---
 
 ## Key Features
 
-- **GitHub OAuth2 Authentication:** One-click GitHub login (`read:user`, `repo` scopes) with HTTP-only session cookies (`DEVPILOT_SESSION`) and AES-encrypted OAuth access token storage via Spring Security Crypto (`Encryptors.text`).
-- **Asynchronous Repository Indexing:** Fetches repository trees via the GitHub API, filters out binaries, lockfiles, hidden files, and build directories (`node_modules`, `.git`, `target`, `dist`, etc.), splits code with `TokenTextSplitter`, and tracks live indexing progress (`PENDING` → `INDEXING` → `READY` / `FAILED`).
-- **One-Click Reset & Re-Indexing:** Re-index individual repositories from the chat sidebar or dashboard card, or clear all indexed vectors and statuses across all repositories at once using the **Reset all** button with confirmation dialog.
-- **Resilient Vector Search (Qdrant):** Automatically ensures a `Keyword` payload index on `repoId` in Qdrant Cloud, performs filtered top-K similarity searches (`TOP_K = 8`), and falls back gracefully to unfiltered in-memory matching if needed.
-- **Resilient Embeddings (`ResilientEmbeddingModel`):** Supports external embedding providers with automatic deterministic local vector fallback so repository indexing works reliably even without a paid embeddings key (ideal when using chat-only providers like Groq).
-- **Ultra-Fast Streaming Chat (Groq + SSE):** Streams LLM responses token-by-token over Server-Sent Events (`text/event-stream`) using `openai/gpt-oss-120b` on Groq's OpenAI-compatible API, with syntax-highlighted markdown (`shiki` / `streamdown`) and citation chips.
-- **Multi-Session Persistence:** Saves chat sessions and conversation history with JSON-serialized code citations per repository in MySQL.
-- **Modern UI & Dark Mode:** Built with React 19, Tailwind CSS v4, Base UI / shadcn components, TanStack React Query, and Light/Dark/System theme switching.
+- **GitHub OAuth2 Authentication & Encrypted Tokens:** One-click GitHub login (`read:user`, `repo` scopes) with HTTP-only session cookies (`DEVPILOT_SESSION`) configured for cross-site HTTPS (`SameSite=None`, `Secure=true`, `server.forward-headers-strategy=framework`) and AES token encryption at rest via Spring Security Crypto (`Encryptors.text`).
+- **Asynchronous GitHub Repository Indexing:** Fetches recursive repository trees via the GitHub REST API (`GithubApiClient` + `GitHubRateLimiter`), skips binaries, lockfiles, hidden files, and build directories (`CodeFileFilter`), splits source files with `TokenTextSplitter` (`CodeChunker`), and tracks live progress (`PENDING` → `INDEXING` → `READY` / `FAILED`).
+- **Re-Index & Reset All Controls:** Re-index individual repositories anytime from the chat sidebar or dashboard card, or wipe all indexed vectors and reset repository statuses back to `PENDING` via the **Reset all** button (`POST /api/repos/reset-all-indexing`) with an `AlertDialog` confirmation.
+- **Non-Blocking Qdrant Integration (`QdrantConfig` + `IndexingService`):** Configures `QdrantClient` with a 15-second gRPC timeout and `checkCompatibility=false` so startup never hangs. Schema initialization runs safely during indexing (`ensureCollectionReady()` + `ensureRepoIdPayloadIndex()`) with 15-second timeouts.
+- **Resilient Vector Retrieval (`CodeContextRetriever`):** Runs filtered top-`8` similarity searches scoped by `repoId` (`Keyword` index), with automatic fallback to unfiltered search + in-memory repository filtering if a Qdrant payload index is missing.
+- **Resilient Embeddings (`ResilientEmbeddingModel`):** Supports external OpenAI-compatible embedding models and automatically falls back to deterministic 1536-dimensional local embeddings (`DIMENSIONS = 1536`) for chat-only providers like Groq or API quota failures.
+- **Real-Time Streaming Chat (Groq + SSE):** Streams assistant tokens over Server-Sent Events (`text/event-stream`) using `openai/gpt-oss-120b` on Groq's OpenAI-compatible API, rendered with `streamdown` and `shiki` syntax highlighting plus clickable citation chips.
+- **Persistent Multi-Session History:** Stores chat sessions (`chat_sessions`) and conversation messages with JSON-serialized citations (`chat_messages`) in MySQL / TiDB Cloud.
+- **Modern UI & Theme Support:** Built with React 19, Tailwind CSS v4, Base UI / shadcn components, TanStack React Query v5, and Light/Dark/System themes.
 
 ---
 
@@ -52,33 +53,57 @@
                                   └───────────▲────────────┘
                                               │ OAuth / Repo Trees & Files
                                               │
-┌─────────────────┐   REST & SSE (JSON)   ┌───┴────────────────┐      gRPC       ┌─────────────────┐
-│  React 19 SPA   │ ◄───────────────────► │  Spring Boot 4.1   │ ──────────────► │   Qdrant DB     │
-│ (Vite + Vercel) │   Session Cookie      │  (Render / Docker) │                 │ (Vector Store)  │
-└─────────────────┘                       └───┬────────────┬───┘                 └─────────────────┘
+┌─────────────────┐   REST & SSE (JSON)   ┌───┴────────────────┐      gRPC (15s)  ┌─────────────────┐
+│  React 19 SPA   │ ◄───────────────────► │  Spring Boot 4.1   │ ───────────────► │  Qdrant Cloud   │
+│ (Vite + Vercel) │   Session Cookie      │  (Render / Docker) │                  │ (Vector Store)  │
+└─────────────────┘                       └───┬────────────┬───┘                  └─────────────────┘
                                               │            │
                                          JDBC │            │ HTTPS (Streaming LLM)
                                               ▼            ▼
                                       ┌──────────────┐   ┌─────────────────┐
-                                      │  MySQL 8.4   │   │  Groq LPU API   │
-                                      │   (Aiven)    │   │ openai/gpt-oss- │
+                                      │ MySQL / TiDB │   │  Groq LPU API   │
+                                      │ (TiDB Cloud) │   │ openai/gpt-oss- │
                                       │              │   │      120b       │
                                       └──────────────┘   └─────────────────┘
 ```
 
 ### RAG Pipeline Flow
 
-1. **Indexing (`IndexingService`)**
-   - Fetches the GitHub repository tree recursively (`GithubApiClient`) with rate-limiting (`GitHubRateLimiter`).
-   - Filters eligible text/code files up to `100 KB` (`CodeFileFilter`).
-   - Prepends file headers (`// File: <path>`) and chunks content using `TokenTextSplitter` (`CodeChunker`) with `repoId`, `filePath`, `language`, and chunk index metadata.
-   - Generates 1536-dimensional embeddings (`ResilientEmbeddingModel`), batch-inserts documents into Qdrant (`VECTOR_BATCH_SIZE = 32`), ensures the `repoId` keyword payload index exists, and updates progress in MySQL.
+1. **Indexing (`IndexingService` on `@Async("indexingExecutor")`)**
+   - Ensures the Qdrant collection (`devpilot_code`, `Distance.Cosine`, size `1536`) and `repoId` `Keyword` payload index exist (`ensureCollectionReady`, `ensureRepoIdPayloadIndex`).
+   - Deletes any prior vectors for the repository (`deleteExistingVectors`).
+   - Fetches the GitHub tree (`getRepoTree`) and filters eligible code/config files up to `100 KB` (`CodeFileFilter`).
+   - Prepends `// File: <path>\n`, splits text into token chunks (`CodeChunker` with `chunk-size: 800`), attaches metadata (`repoId`, `filePath`, `language`, `chunkIndex`), and upserts in batches of `32` (`VECTOR_BATCH_SIZE`).
+   - Updates progress every `5` files in MySQL/TiDB (`INDEXING` → `READY`).
 
 2. **Query & Streaming (`ChatService` → `CodeContextRetriever` → `ChatStreamHandler`)**
-   - Saves the user prompt in MySQL (`chat_messages`).
-   - Queries Qdrant for the top `8` semantically similar chunks scoped to `repoId`.
-   - Builds grounded system & user prompts (`ChatPromptBuilder`) instructing the model to answer strictly from retrieved code context and cite file paths/lines.
-   - Streams SSE events (`user_message`, `token`, `assistant_message`, `done`) back to the browser and persists the final assistant message with citations.
+   - Saves the user message to `chat_messages`.
+   - Retrieves up to `8` (`TOP_K_CHUNKS`) relevant chunks from Qdrant scoped to `repositoryId` (with automatic in-memory filter fallback if needed).
+   - Builds grounded system & user prompts (`ChatPromptBuilder`) enforcing answers based strictly on retrieved context with file/line citations.
+   - Streams SSE events (`user_message`, `token`, `assistant_message`, `done`) to the client and persists the assistant reply + citations.
+
+---
+
+## Code File Filtering & Chunking Rules
+
+`CodeFileFilter` automatically skips build/dependency folders, lockfiles, hidden files, and files over `100 KB` (`app.indexing.max-file-bytes=102400`):
+
+- **Skipped directories:** `node_modules`, `.git`, `dist`, `build`, `target`, `.next`, `vendor`, `__pycache__`, `.idea`, `.vscode`, `coverage`, `out`
+- **Skipped lockfiles:** `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `composer.lock`, `cargo.lock`, `poetry.lock`
+- **Supported file types:** `java`, `kt`, `kts`, `scala`, `ts`, `tsx`, `js`, `jsx`, `mjs`, `cjs`, `py`, `go`, `rs`, `rb`, `php`, `c`, `h`, `cpp`, `hpp`, `cs`, `swift`, `m`, `mm`, `md`, `mdx`, `txt`, `yml`, `yaml`, `json`, `toml`, `xml`, `properties`, `gradle`, `sql`, `sh`, `bash`, `zsh`, `dockerfile`, `makefile`, `html`, `css`, `scss`, `sass`, `vue`, `svelte`
+
+---
+
+## Database Schema (JPA / Hibernate)
+
+Managed automatically via `spring.jpa.hibernate.ddl-auto=update`:
+
+| Table | Entity | Purpose |
+| :--- | :--- | :--- |
+| `users` | `User` | Stores GitHub user ID, username, display name, avatar URL, scopes, and encrypted `access_token` (`TEXT`) |
+| `repositories` | `Repository` | Tracks synced repos per user (`unique(user_id, github_repo_id)`), `index_status` (`PENDING`, `INDEXING`, `READY`, `FAILED`), file/chunk counts, and error details |
+| `chat_sessions` | `ChatSession` | Stores chat threads scoped by `user_id` and `repository_id` |
+| `chat_messages` | `ChatMessage` | Stores `USER` / `ASSISTANT` messages (`TEXT`) and JSON-serialized `citations` (`TEXT`) |
 
 ---
 
@@ -86,14 +111,14 @@
 
 | Layer | Technology | Details |
 | :--- | :--- | :--- |
-| **Backend** | Java 17 (compiled) / Java 21 (Docker), Spring Boot 4.1.3 | WebMVC, Data JPA, Validation, Actuator, `@Async` indexing pool |
+| **Backend** | Java 17 (compiled) / Java 21 (Docker), Spring Boot 4.1.3 | WebMVC, Data JPA, Validation, Actuator, `@Async` executor (`core=2`, `max=4`, `queue=50`) |
 | **AI & RAG** | Spring AI 2.0.1 | `spring-ai-starter-model-openai`, `spring-ai-starter-vector-store-qdrant` |
-| **LLM Inference** | Groq Cloud API | OpenAI-compatible endpoint, default model `openai/gpt-oss-120b` |
-| **Security** | Spring Security 6 + OAuth2 Client | GitHub OAuth2 login, HTTP-only session cookie, AES text encryption |
-| **Database** | MySQL 8.4 (`mysql-connector-j`) | Users, encrypted tokens, repositories, chat sessions, messages |
-| **Vector Store** | Qdrant (`qdrant/qdrant`, `client-1.18.0`) | gRPC vector search & metadata filtering (`devpilot_code` collection) |
+| **LLM Inference** | Groq Cloud API | OpenAI-compatible chat endpoint, default model `openai/gpt-oss-120b` |
+| **Security** | Spring Security + OAuth2 Client | GitHub OAuth2 login, `DEVPILOT_SESSION` HTTP-only cookie, Spring Crypto AES text encryption |
+| **Database** | MySQL 8.4 / TiDB Cloud (`mysql-connector-j`) | Relational persistence (`ddl-auto=update`, `open-in-view=false`) |
+| **Vector Store** | Qdrant (`qdrant/qdrant`, `client-1.18.0`) | gRPC vector similarity search & metadata filtering (`devpilot_code` collection, 15s timeout) |
 | **Frontend** | React 19.3, Vite 8.3, Tailwind CSS v4 | React Router v7, TanStack Query v5, Base UI, Lucide icons, Shiki, Streamdown |
-| **Deployment** | Render (Docker), Vercel, Aiven, Qdrant Cloud | Production multi-cloud setup + local Docker Compose |
+| **Deployment** | Render (Docker), Vercel, TiDB Cloud, Qdrant Cloud | Production multi-cloud deployment + local Docker Compose |
 
 ---
 
@@ -103,21 +128,22 @@
 DEVPILOT/
 ├── backend/
 │   ├── src/main/java/devPilot/backend/
-│   │   ├── config/              # AppConfig, CorsConfig, CryptoConfig, EmbeddingConfig, SecurityConfig
+│   │   ├── config/              # AppConfig, CorsConfig, CryptoConfig, EmbeddingConfig, QdrantConfig, SecurityConfig
 │   │   ├── controllers/         # AuthController, RepoController, ChatController
 │   │   ├── dto/                 # Request/Response records (Chat, Repo, User, Citation, IndexStatus)
-│   │   ├── entity/              # JPA entities (User, Repository, ChatSession, ChatMessage, enums)
-│   │   ├── exceptions/          # GlobalExceptionHandler & custom HTTP exceptions
+│   │   ├── entity/              # JPA entities (User, Repository, ChatSession, ChatMessage, IndexStatus, MessageRole)
+│   │   ├── exceptions/          # GlobalExceptionHandler & HTTP exceptions (BadRequest, NotFound, Unauthorized)
 │   │   ├── repository/          # Spring Data JPA repositories
 │   │   ├── security/            # AppUserPrincipal, CurrentUser, GithubOAuth2UserService
 │   │   ├── services/
 │   │   │   ├── ai/              # ChatPromptBuilder, ChatStreamHandler, CitationMapper, CodeContextRetriever, RagSettings, ResilientEmbeddingModel
 │   │   │   ├── github/          # GithubApiClient, GitHubRateLimiter
-│   │   │   └── indexing/        # IndexingService, CodeChunker, CodeFileFilter
+│   │   │   ├── indexing/        # IndexingService, CodeChunker, CodeFileFilter
+│   │   │   └── ChatService, RepoService, UserService
 │   │   └── BackendApplication.java
 │   ├── src/main/resources/
 │   │   └── application.properties
-│   ├── Dockerfile               # Multi-stage Maven + Temurin 21 JRE image for Render
+│   ├── Dockerfile               # Multi-stage Maven + Temurin 21 JRE image (-XX:MaxRAMPercentage=75.0)
 │   ├── pom.xml
 │   └── mvnw / mvnw.cmd
 ├── client/
@@ -138,8 +164,9 @@ DEVPILOT/
 │   └── vite.config.js
 ├── docker/
 │   └── mysql/init.sql           # Initial MySQL schema helper
-├── docker-compose.yml           # Local MySQL 8.4 + Qdrant containers
+├── docker-compose.yml           # Local MySQL 8.4 (3307) + Qdrant (6333/6334) containers
 ├── .env.example                 # Environment variable reference template
+├── .gitignore
 └── README.md
 ```
 
@@ -151,8 +178,8 @@ DEVPILOT/
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET` | `/api/auth/login-url` | Returns the GitHub OAuth2 authorization URL |
-| `GET` | `/api/auth/me` | Returns the authenticated user's profile |
-| `POST` | `/api/auth/logout` | Invalidates session and clears `DEVPILOT_SESSION` cookie |
+| `GET` | `/api/auth/me` | Returns the authenticated user's profile (`401` if unauthenticated) |
+| `POST` | `/api/auth/logout` | Invalidates session and clears `DEVPILOT_SESSION` cookie (`204 No Content`) |
 
 ### Repositories & Indexing (`/api/repos`)
 | Method | Endpoint | Description |
@@ -161,7 +188,7 @@ DEVPILOT/
 | `GET` | `/api/repos/{id}` | Gets details and indexing state for one repository |
 | `POST` | `/api/repos/{id}/index` | Starts asynchronous code indexing (`202 Accepted`) |
 | `GET` | `/api/repos/{id}/status` | Polls indexing progress (`filesProcessed`, `filesTotal`, `chunkCount`) |
-| `POST` | `/api/repos/reset-all-indexing` | Deletes vectors for user's indexed repos and resets statuses to `PENDING` |
+| `POST` | `/api/repos/reset-all-indexing` | Deletes vectors for user's indexed repos and resets all statuses to `PENDING` |
 
 ### Chat & RAG Streaming (`/api/chat/sessions`)
 | Method | Endpoint | Description |
@@ -178,7 +205,7 @@ DEVPILOT/
 ### Prerequisites
 - **JDK 17+** (or JDK 21)
 - **Node.js 18+** and **npm**
-- **Docker Desktop** (for MySQL 8.4 and Qdrant)
+- **Docker Desktop** (for local MySQL 8.4 and Qdrant)
 - A **GitHub OAuth App** ([Developer Settings](https://github.com/settings/developers))
 - A **Groq API Key** ([Groq Console](https://console.groq.com))
 
@@ -201,7 +228,7 @@ In [GitHub Developer Settings → OAuth Apps](https://github.com/settings/develo
 
 ### 3. Configure Environment Variables
 
-Set the required variables before starting the backend (see `.env.example` for all options).  
+Set the required variables before starting the backend (see `.env.example`).  
 For local HTTP (`localhost`), set `COOKIE_SAME_SITE=lax` and `COOKIE_SECURE=false`:
 
 **Linux / macOS:**
@@ -263,9 +290,10 @@ The UI runs at `http://localhost:5173`.
 
 | Variable | Description | Default |
 | :--- | :--- | :--- |
-| `DB_URL` | MySQL JDBC connection string | `jdbc:mysql://localhost:3307/devpilot` |
-| `DB_USERNAME` | MySQL database user | `root` |
-| `DB_PASSWORD` | MySQL database password | *(local default)* |
+| `PORT` | HTTP server port (`server.port`) | `8080` |
+| `DB_URL` | MySQL / TiDB JDBC connection string | `jdbc:mysql://localhost:3307/devpilot` |
+| `DB_USERNAME` | Database username | `root` |
+| `DB_PASSWORD` | Database password | *(local default)* |
 | `GROQ_BASE_URL` | OpenAI-compatible AI provider base URL | `https://api.groq.com/openai/v1` |
 | `GROQ_API_KEY` | Groq API key | *Required* |
 | `GROQ_CHAT_MODEL` | Chat model identifier | `openai/gpt-oss-120b` |
@@ -278,7 +306,7 @@ The UI runs at `http://localhost:5173`.
 | `QDRANT_USE_TLS` | Enable TLS for Qdrant gRPC (`true` for Qdrant Cloud) | `false` |
 | `QDRANT_API_KEY` | Qdrant Cloud API key | *Empty locally* |
 | `FRONTEND_URL` | Frontend origin used for OAuth success/failure redirects | `http://localhost:5173` |
-| `CORS_ALLOWED_ORIGINS` | Comma-separated allowed frontend origins | `http://localhost:5173` |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated allowed frontend origins (also permits `https://*.vercel.app` & `http://localhost:*`) | `http://localhost:5173` |
 | `COOKIE_SAME_SITE` | Session cookie `SameSite` policy (`none` for cross-site prod, `lax` for local) | `none` |
 | `COOKIE_SECURE` | Session cookie `Secure` flag (`true` for HTTPS prod, `false` for local HTTP) | `true` |
 | `TOKEN_ENCRYPTOR_PASSWORD` | Password for encrypting stored GitHub OAuth tokens | *Change in production* |
@@ -292,22 +320,30 @@ The UI runs at `http://localhost:5173`.
 
 ---
 
-## Production Deployment Guide (Render + Vercel + Aiven + Qdrant Cloud)
+## Production Deployment Guide (Render + Vercel + TiDB Cloud + Qdrant Cloud)
 
-This project is structured to deploy cleanly across managed cloud tiers:
+This project runs cleanly on a permanent free/starter multi-cloud architecture:
 
 ### 1. Provision Cloud Databases
-- **MySQL (Aiven):** Create a free MySQL 8.4 service, copy the host, port, username (`avnadmin`), password, and database (`defaultdb`), and build:
-  ```text
-  jdbc:mysql://<HOST>:<PORT>/defaultdb?sslMode=REQUIRED
-  ```
-- **Vector DB (Qdrant Cloud):** Create a Free Tier cluster at [cloud.qdrant.io](https://cloud.qdrant.io), generate an API key, and copy the cluster hostname (without `https://` and `:6333`).
+- **MySQL-Compatible DB (TiDB Cloud Starter — Free Forever, No Credit Card):**
+  1. Sign in at [tidbcloud.com](https://tidbcloud.com) and create a **Starter** cluster named `devpilot`.
+  2. In **SQL Editor**, run `CREATE DATABASE IF NOT EXISTS devpilot;`.
+  3. Click **Connect** → choose **Java(MySQL Connector)** → click **Generate Password**, and split the credentials cleanly for Spring Boot:
+     ```text
+     DB_URL=jdbc:mysql://<TIDB_HOST>:4000/devpilot?sslMode=VERIFY_IDENTITY
+     DB_USERNAME=<PREFIX>.root
+     DB_PASSWORD=<GENERATED_PASSWORD>
+     ```
+     *(If your Java runtime needs relaxed certificate verification, use `?sslMode=REQUIRED`.)*
+- **Vector DB (Qdrant Cloud — Free Tier):**
+  1. Create a Free Tier cluster at [cloud.qdrant.io](https://cloud.qdrant.io).
+  2. Generate an API key and copy the cluster hostname (without `https://` and `:6333`).
 
 ### 2. Deploy Backend on Render
 1. Create a **New Web Service** connected to your GitHub repo.
 2. Configure:
    - **Root Directory:** `backend`
-   - **Runtime:** `Docker` (uses `backend/Dockerfile`)
+   - **Runtime:** `Docker` (`backend/Dockerfile` builds the Spring Boot JAR with Java 21 and configures `-XX:MaxRAMPercentage=75.0 -XX:+UseSerialGC` for Render's 512 MB container limit)
 3. Add Environment Variables:
    - `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`
    - `QDRANT_HOST`, `QDRANT_PORT=6334`, `QDRANT_USE_TLS=true`, `QDRANT_API_KEY`
@@ -325,7 +361,7 @@ This project is structured to deploy cleanly across managed cloud tiers:
    - **Framework Preset:** `Vite`
    - **Build Command:** `npm run build`
    - **Output Directory:** `dist`
-   - *(SPA routing is handled automatically by `client/vercel.json`)*
+   - *(SPA routing fallback is handled by `client/vercel.json`)*
 3. Add Environment Variable:
    - `VITE_API_BASE_URL=https://<your-backend>.onrender.com`
 
@@ -338,9 +374,11 @@ In [GitHub Developer Settings](https://github.com/settings/developers):
 
 ## Troubleshooting Notes
 
-- **Cross-domain login fails with `401 Unauthorized`:** When frontend (`vercel.app`) and backend (`onrender.com`) are on different domains, browsers require `COOKIE_SAME_SITE=none`, `COOKIE_SECURE=true`, and `server.forward-headers-strategy=framework` (already configured in `application.properties`).
-- **Qdrant `Index required but not found for "repoId"`:** `IndexingService` automatically creates the `Keyword` payload index for `repoId` in Qdrant, and `CodeContextRetriever` safely falls back to in-memory repository filtering if the index isn't present yet.
-- **Render free-tier cold start or session loss:** When Render spins down or restarts on deploy, in-memory HTTP sessions reset — simply sign in with GitHub again.
+- **Cross-domain login fails with `401 Unauthorized`:** When frontend (`vercel.app`) and backend (`onrender.com`) are on different domains, browsers require `COOKIE_SAME_SITE=none`, `COOKIE_SECURE=true`, and `server.forward-headers-strategy=framework` (already configured in `application.properties`). Note that `GET /api/auth/me` returning `401` before signing in is normal.
+- **Render deploy fails with `Port scan timeout reached`:** Previously caused when Spring AI's `initialize-schema=true` blocked the main thread waiting on Qdrant gRPC before Tomcat opened port `8080`. Fixed via `QdrantConfig.java` (15s timeout, `checkCompatibility=false`), `initialize-schema=false`, and lazy schema/index initialization inside `IndexingService`.
+- **Database host `getaddrinfo failed` / `UnknownHostException`:** Managed database trials (such as Aiven's 30-day trial) expire and power down the host. Switch to a permanent free tier like TiDB Cloud Starter and update `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` in Render.
+- **Qdrant Cloud free-tier cluster paused:** Qdrant Cloud suspends free clusters after inactivity. Wake/resume the cluster from `cloud.qdrant.io` if indexing or vector retrieval logs connection timeouts.
+- **Qdrant `Index required but not found for "repoId"`:** `IndexingService` automatically creates the `Keyword` payload index for `repoId`, and `CodeContextRetriever` falls back to in-memory repository filtering if the index isn't present yet.
 
 ---
 
